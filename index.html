@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Web Speech API Demo</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #0f172a;
+    --panel: #1e293b;
+    --text: #e2e8f0;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --accent-dark: #0284c7;
+    --danger: #f87171;
+    --ok: #4ade80;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: radial-gradient(circle at top, #1e293b, #0f172a 60%);
+    color: var(--text);
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    padding: 24px;
+  }
+  .card {
+    width: 100%;
+    max-width: 640px;
+    background: var(--panel);
+    border: 1px solid #334155;
+    border-radius: 16px;
+    padding: 32px;
+    box-shadow: 0 20px 60px rgba(0,0,0,0.4);
+  }
+  h1 {
+    margin: 0 0 4px;
+    font-size: 1.5rem;
+  }
+  .sub {
+    color: var(--muted);
+    margin: 0 0 24px;
+    font-size: 0.95rem;
+  }
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 20px;
+    flex-wrap: wrap;
+  }
+  button {
+    border: none;
+    border-radius: 999px;
+    padding: 12px 24px;
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform 0.15s ease, background 0.15s ease;
+  }
+  button:active { transform: scale(0.97); }
+  #toggleBtn {
+    background: var(--accent);
+    color: #0f172a;
+  }
+  #toggleBtn.listening {
+    background: var(--danger);
+    color: #0f172a;
+  }
+  #toggleBtn:disabled {
+    background: #475569;
+    color: var(--muted);
+    cursor: not-allowed;
+  }
+  #clearBtn {
+    background: transparent;
+    color: var(--muted);
+    border: 1px solid #334155;
+  }
+  select {
+    background: #0f172a;
+    color: var(--text);
+    border: 1px solid #334155;
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 0.9rem;
+  }
+  .status {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.9rem;
+    color: var(--muted);
+    margin-bottom: 16px;
+  }
+  .dot {
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--muted);
+  }
+  .dot.on {
+    background: var(--ok);
+    box-shadow: 0 0 8px var(--ok);
+  }
+  .transcript-box {
+    background: #0f172a;
+    border: 1px solid #334155;
+    border-radius: 12px;
+    padding: 16px;
+    min-height: 160px;
+    line-height: 1.6;
+    font-size: 1.05rem;
+    white-space: pre-wrap;
+  }
+  .final { color: var(--text); }
+  .interim { color: var(--muted); font-style: italic; }
+  .notice {
+    margin-top: 20px;
+    padding: 14px 16px;
+    border-radius: 10px;
+    background: rgba(56, 189, 248, 0.08);
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    font-size: 0.85rem;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+  .error {
+    margin-top: 12px;
+    color: var(--danger);
+    font-size: 0.9rem;
+  }
+  code {
+    background: #0f172a;
+    padding: 2px 6px;
+    border-radius: 4px;
+    font-size: 0.85em;
+  }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>🎙️ Browser-Native Speech Recognition</h1>
+    <p class="sub">Zero backend. Zero cost. Runs entirely via the browser's built-in <code>SpeechRecognition</code> API.</p>
+
+    <div class="controls">
+      <button id="toggleBtn">Start Listening</button>
+      <button id="clearBtn">Clear</button>
+      <select id="langSelect">
+        <option value="en-US" selected>English (US)</option>
+        <option value="ta-IN">Tamil (IN)</option>
+      </select>
+    </div>
+
+    <div class="status">
+      <span class="dot" id="statusDot"></span>
+      <span id="statusText">Idle</span>
+    </div>
+
+    <div class="transcript-box" id="transcriptBox">
+      <span class="interim" id="placeholder">Transcript will appear here…</span>
+    </div>
+
+    <div id="errorBox" class="error"></div>
+
+    <div class="notice">
+      <strong>How this works:</strong> This page calls <code>window.SpeechRecognition</code>
+      (or <code>webkitSpeechRecognition</code>) directly in the browser — no server, no API key.
+      Best support is in Chrome/Edge; Safari is inconsistent and Firefox doesn't support it at all.
+      Note that Chrome actually streams your audio to Google's servers to do the recognition, so
+      you don't control privacy or accuracy — fine for a prototype or internal tool, not for
+      production reliability across browsers/languages. Also note: the API locks to one language
+      per session — it won't detect and switch languages mid-sentence, so pick English or Tamil
+      before you start.
+    </div>
+  </div>
+
+<script>
+(function () {
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+
+  const toggleBtn = document.getElementById('toggleBtn');
+  const clearBtn = document.getElementById('clearBtn');
+  const langSelect = document.getElementById('langSelect');
+  const statusDot = document.getElementById('statusDot');
+  const statusText = document.getElementById('statusText');
+  const transcriptBox = document.getElementById('transcriptBox');
+  const errorBox = document.getElementById('errorBox');
+  const placeholder = document.getElementById('placeholder');
+
+  if (!SpeechRecognition) {
+    toggleBtn.disabled = true;
+    statusText.textContent = 'Unsupported browser';
+    errorBox.textContent = 'SpeechRecognition is not available in this browser. Try Chrome or Edge.';
+    return;
+  }
+
+  const recognition = new SpeechRecognition();
+  recognition.continuous = true;
+  recognition.interimResults = true;
+
+  function applyLanguage() {
+    recognition.lang = langSelect.value;
+  }
+  applyLanguage();
+
+  let listening = false;
+  let finalTranscript = '';
+
+  langSelect.addEventListener('change', applyLanguage);
+
+  function setListening(state) {
+    listening = state;
+    toggleBtn.textContent = state ? 'Stop Listening' : 'Start Listening';
+    toggleBtn.classList.toggle('listening', state);
+    statusDot.classList.toggle('on', state);
+    statusText.textContent = state ? 'Listening…' : 'Idle';
+  }
+
+  function renderTranscript(interim) {
+    transcriptBox.innerHTML = '';
+    if (!finalTranscript && !interim) {
+      transcriptBox.appendChild(placeholder);
+      return;
+    }
+    const finalSpan = document.createElement('span');
+    finalSpan.className = 'final';
+    finalSpan.textContent = finalTranscript;
+    transcriptBox.appendChild(finalSpan);
+
+    if (interim) {
+      const interimSpan = document.createElement('span');
+      interimSpan.className = 'interim';
+      interimSpan.textContent = interim;
+      transcriptBox.appendChild(interimSpan);
+    }
+  }
+
+  recognition.onresult = (event) => {
+    let interim = '';
+    for (let i = event.resultIndex; i < event.results.length; i++) {
+      const result = event.results[i];
+      if (result.isFinal) {
+        finalTranscript += result[0].transcript + ' ';
+      } else {
+        interim += result[0].transcript;
+      }
+    }
+    renderTranscript(interim);
+  };
+
+  recognition.onerror = (event) => {
+    errorBox.textContent = 'Error: ' + event.error;
+  };
+
+  recognition.onend = () => {
+    if (listening) {
+      // continuous mode can still auto-stop after silence; restart if user hasn't clicked stop
+      recognition.start();
+    }
+  };
+
+  toggleBtn.addEventListener('click', () => {
+    errorBox.textContent = '';
+    if (!listening) {
+      setListening(true);
+      recognition.start();
+    } else {
+      setListening(false);
+      recognition.stop();
+    }
+  });
+
+  clearBtn.addEventListener('click', () => {
+    finalTranscript = '';
+    renderTranscript('');
+  });
+})();
+</script>
+</body>
+</html>
